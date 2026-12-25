@@ -380,6 +380,13 @@ struct tr_torrent
         return completeness_ != TR_LEECH;
     }
 
+    // true for a download that has at least 99% of the data it wants
+    [[nodiscard]] bool is_nearly_done() const
+    {
+        static auto constexpr NearlyDonePercent = 0.99;
+        return has_metainfo() && !is_done() && completion_.percent_done() >= NearlyDonePercent;
+    }
+
     [[nodiscard]] constexpr bool is_seed() const noexcept
     {
         return completeness_ == TR_SEED;
@@ -1428,6 +1435,10 @@ private:
     bool finished_seeding_by_idle_ = false;
 
     bool needs_completeness_check_ = true;
+
+    // Set when the torrent was moved to high priority for being nearly done.
+    // Holds the priority to go back to when the download completes.
+    std::optional<tr_priority_t> priority_before_nearly_done_;
 
     bool sequential_download_ = false;
 

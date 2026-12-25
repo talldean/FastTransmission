@@ -1891,6 +1891,17 @@ void tr_torrent::recheck_completeness()
 
         if (is_done())
         {
+            // undo the automatic high priority, unless the user changed it since
+            if (priority_before_nearly_done_)
+            {
+                if (get_priority() == TR_PRI_HIGH)
+                {
+                    bandwidth().set_priority(*priority_before_nearly_done_);
+                }
+
+                priority_before_nearly_done_.reset();
+            }
+
             session->close_torrent_files(id());
 
             if (recent_change)
@@ -2305,6 +2316,14 @@ void tr_torrent::on_block_received(tr_block_index_t const block)
         {
             on_piece_failed(piece);
         }
+    }
+
+    // Move a nearly-done download to high priority, once, so that it finishes.
+    if (!priority_before_nearly_done_ && is_nearly_done() && get_priority() != TR_PRI_HIGH)
+    {
+        priority_before_nearly_done_ = get_priority();
+        bandwidth().set_priority(TR_PRI_HIGH);
+        mark_changed();
     }
 }
 

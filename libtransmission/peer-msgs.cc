@@ -721,6 +721,9 @@ private:
 
     size_t desired_request_count_ = 0;
 
+    // when this peer was last offered blocks that other peers are also fetching
+    time_t last_duplicate_request_time_ = 0;
+
     uint8_t ut_pex_id_ = 0;
     uint8_t ut_metadata_id_ = 0;
 
@@ -1714,8 +1717,10 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
 
     if (tor_.has_block(block))
     {
+        // Expected when the block was requested from several peers and
+        // another one delivered it first, so keep reading from this peer.
         logtrace(this, fmt::format("got completed block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-        return { ReadState::Err, len };
+        return { ReadState::Now, len };
     }
 
     if (auto const block_loc = tor_.block_loc(block); !tor_.piece_is_wanted(block_loc.piece))
@@ -1950,6 +1955,23 @@ void tr_peerMsgsImpl::maybe_send_block_requests()
     if (auto const requests = tr_peerMgrGetNextRequests(&tor_, this, n_wanted); !std::empty(requests))
     {
         request_blocks(std::data(requests), std::size(requests));
+    }
+
+    // Once the torrent is nearly done and this peer still has room, also ask
+    // it for blocks that other peers are fetching, so that one slow peer can't
+    // hold up the end of the download. Checked at most once per second.
+    if (auto const now = tr_time(); tor_.is_nearly_done() && now != last_duplicate_request_time_)
+    {
+        last_duplicate_request_time_ = now;
+
+        if (auto const n_now = active_req_count(TR_CLIENT_TO_PEER); n_now < desired_request_count_)
+        {
+            auto const requests = tr_peerMgrGetDuplicateRequests(&tor_, this, desired_request_count_ - n_now);
+            if (!std::empty(requests))
+            {
+                request_blocks(std::data(requests), std::size(requests));
+            }
+        }
     }
 }
 

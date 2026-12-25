@@ -1322,6 +1322,50 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
     return swarm.wishlist->next(numwant, [peer](tr_piece_index_t p) { return peer->has_piece(p); });
 }
 
+std::vector<tr_block_span_t> tr_peerMgrGetDuplicateRequests(tr_torrent* torrent, tr_peer const* peer, size_t numwant)
+{
+    // the most peers that one block may be requested from at the same time
+    static auto constexpr MaxRequestsPerBlock = size_t{ 4U };
+
+    TR_ASSERT(!torrent->is_done());
+    tr_swarm const& swarm = *torrent->swarm;
+    if (!swarm.wishlist)
+    {
+        return {};
+    }
+
+    auto const count_requests = [&swarm, peer](tr_block_index_t const block) -> size_t
+    {
+        if (peer->active_requests.test(block))
+        {
+            return 0U;
+        }
+
+        auto n_requests = size_t{};
+        for (auto const& other : swarm.peers)
+        {
+            if (other->active_requests.test(block))
+            {
+                ++n_requests;
+            }
+        }
+        for (auto const& webseed : swarm.webseeds)
+        {
+            if (webseed->active_requests.test(block))
+            {
+                ++n_requests;
+            }
+        }
+
+        return n_requests < MaxRequestsPerBlock ? n_requests : 0U;
+    };
+
+    return swarm.wishlist->next_duplicates(
+        numwant,
+        [peer](tr_piece_index_t p) { return peer->has_piece(p); },
+        count_requests);
+}
+
 namespace
 {
 namespace handshake_helpers

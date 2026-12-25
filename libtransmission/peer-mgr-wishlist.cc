@@ -112,6 +112,11 @@ public:
         size_t n_wanted_blocks,
         std::function<bool(tr_piece_index_t)> const& peer_has_piece);
 
+    [[nodiscard]] std::vector<tr_block_span_t> next_duplicates(
+        size_t n_wanted_blocks,
+        std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+        std::function<size_t(tr_block_index_t)> const& count_requests);
+
 private:
     TR_CONSTEXPR20 void dec_replication() noexcept
     {
@@ -194,6 +199,14 @@ private:
             }
 
             auto& unreq = it_p->unrequested;
+
+            // A duplicate request covers blocks that were already requested
+            // from another peer, so there may be nothing left to remove.
+            if (std::empty(unreq))
+            {
+                block = it_p->block_span.end;
+                continue;
+            }
 
             auto it_b_end = std::end(unreq);
             it_b_end = *std::prev(it_b_end) >= block_span.begin ? it_b_end : unreq.upper_bound(block_span.begin);
@@ -611,6 +624,58 @@ std::vector<tr_block_span_t> Wishlist::Impl::next(
     return make_spans(blocks);
 }
 
+std::vector<tr_block_span_t> Wishlist::Impl::next_duplicates(
+    size_t const n_wanted_blocks,
+    std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+    std::function<size_t(tr_block_index_t)> const& count_requests)
+{
+    if (n_wanted_blocks == 0U)
+    {
+        return {};
+    }
+
+    // (number of peers already asked, block)
+    auto found = std::vector<std::pair<size_t, tr_block_index_t>>{};
+    for (auto const& candidate : candidates_)
+    {
+        if (candidate.replication == 0 || !peer_has_piece(candidate.piece))
+        {
+            continue;
+        }
+
+        for (auto block = candidate.block_span.begin; block < candidate.block_span.end; ++block)
+        {
+            // only blocks that are missing and already requested from someone
+            if (mediator_.client_has_block(block) || candidate.unrequested.contains(block))
+            {
+                continue;
+            }
+
+            if (auto const n_requests = count_requests(block); n_requests != 0U)
+            {
+                found.emplace_back(n_requests, block);
+            }
+        }
+    }
+
+    // prefer the blocks that the fewest peers are working on
+    std::sort(std::begin(found), std::end(found));
+    if (std::size(found) > n_wanted_blocks)
+    {
+        found.resize(n_wanted_blocks);
+    }
+
+    auto blocks = small::vector<tr_block_index_t>{};
+    blocks.reserve(std::size(found));
+    for (auto const& [n_requests, block] : found)
+    {
+        blocks.push_back(block);
+    }
+
+    std::sort(std::begin(blocks), std::end(blocks));
+    return make_spans(blocks);
+}
+
 int Wishlist::Impl::Candidate::compare(Candidate const& that) const noexcept
 {
     // prefer pieces closer to completion
@@ -648,4 +713,12 @@ std::vector<tr_block_span_t> Wishlist::next(
     std::function<bool(tr_piece_index_t)> const& peer_has_piece)
 {
     return impl_->next(n_wanted_blocks, peer_has_piece);
+}
+
+std::vector<tr_block_span_t> Wishlist::next_duplicates(
+    size_t const n_wanted_blocks,
+    std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+    std::function<size_t(tr_block_index_t)> const& count_requests)
+{
+    return impl_->next_duplicates(n_wanted_blocks, peer_has_piece, count_requests);
 }

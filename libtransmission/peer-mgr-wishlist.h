@@ -83,6 +83,15 @@ public:
         size_t n_wanted_blocks,
         std::function<bool(tr_piece_index_t)> const& peer_has_piece);
 
+    // Blocks that are already requested from other peers but have not arrived
+    // yet, for requesting from one more peer near the end of a download.
+    // `count_requests` returns how many peers a block is currently requested
+    // from, or 0 if the calling peer should not request it.
+    [[nodiscard]] std::vector<tr_block_span_t> next_duplicates(
+        size_t n_wanted_blocks,
+        std::function<bool(tr_piece_index_t)> const& peer_has_piece,
+        std::function<size_t(tr_block_index_t)> const& count_requests);
+
 private:
     class Impl;
     std::unique_ptr<Impl> impl_;
