@@ -1334,6 +1334,32 @@ std::vector<tr_block_span_t> tr_peerMgrGetDuplicateRequests(tr_torrent* torrent,
         return {};
     }
 
+    // Favour faster peers, with some randomness. Each time a peer asks, its
+    // chance of being given duplicates is its download speed as a share of
+    // the fastest peer's, but never below MinChancePercent. So the fastest
+    // peers get most of the duplicate requests without getting all of them,
+    // and a slow or newly connected peer still gets an occasional turn.
+    {
+        static auto constexpr MinChancePercent = uint64_t{ 10U };
+
+        auto const now = tr_time_msec();
+        auto fastest = uint64_t{};
+        for (auto const& other : swarm.peers)
+        {
+            fastest = std::max(fastest, other->get_piece_speed(now, TR_PEER_TO_CLIENT).base_quantity());
+        }
+
+        if (fastest != 0U)
+        {
+            auto const mine = peer->get_piece_speed(now, TR_PEER_TO_CLIENT).base_quantity();
+            auto const chance_percent = std::max(MinChancePercent, mine * 100U / fastest);
+            if (tr_rand_int(uint64_t{ 100U }) >= chance_percent)
+            {
+                return {};
+            }
+        }
+    }
+
     auto const count_requests = [&swarm, peer](tr_block_index_t const block) -> size_t
     {
         if (peer->active_requests.test(block))

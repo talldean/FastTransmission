@@ -693,6 +693,7 @@ void tr_peerMgrFree(tr_peerMgr* manager);
 
 // Near the end of a download: blocks that are already requested from other
 // peers, which `peer` could fetch as well so one slow peer can't hold things up.
+// Faster peers are more likely to be given some; see the definition.
 [[nodiscard]] std::vector<tr_block_span_t> tr_peerMgrGetDuplicateRequests(
     tr_torrent* torrent,
     tr_peer const* peer,
